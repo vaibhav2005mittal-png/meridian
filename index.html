@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meridian · India Market Brief</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f1;color:#132f34;font:15px system-ui}main{width:min(1110px,92%);margin:auto}.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}small,b,label{font: bold 11px system-ui;letter-spacing:1.35px;text-transform:uppercase}header small{color:#b9d1ce}button,input,select{background:white;border:1px solid #ccd4d1;padding:10px 13px;border-radius:5px;color:inherit;font:14px system-ui;max-width:100%}button,select{cursor:pointer}button:disabled{opacity:.45}button:hover:not(:disabled),.on{background:#155953;color:white}h1,h2,h3{font:normal 48px Georgia;margin:8px 0}h2{font-size:30px}h3{font-size:21px}#notice{background:#f4e7cd;color:#70430c;padding:12px 4%;text-align:center}#notice:empty{display:none}.row{justify-content:space-between;margin:32px 0 24px}small,b,a{color:#12665f}a{font-weight:600}#quotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(154px,1fr));border-block:1px solid #adbab6;margin:12px 0 28px}section{padding:16px 10px;border-right:1px solid #d9dfda}section span,footer,#stamp{font-size:13px;color:#526865}article{background:white;padding:clamp(18px,4vw,40px);border:1px solid #dfe2de;margin:0 0 18px;border-radius:6px}p{font:18px/1.6 Georgia;color:#293c40;margin:10px 0 18px}.layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:28px}.tools{min-width:0}.tools input{width:100%;margin-bottom:18px}#filters{display:flex;flex-direction:column;gap:4px;margin-top:10px}#filters button{text-align:left;border:none}#filters button:not(.on):not(:hover){background:transparent}body{border-top:4px solid #155953}#results{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.layout{grid-template-columns:1fr;gap:14px}#filters{flex-direction:row;overflow-x:auto;padding-bottom:6px}#filters button{flex:none;white-space:nowrap}h1{font-size:36px}h2{font-size:25px}.bar small{display:none}#quotes{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}nav{gap:5px}}
+.controls{display:flex;align-items:center;gap:12px;margin-bottom:18px}.controls input{min-width:0;width:235px}.controls button{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;background:#155953;color:white;border-color:#155953}.controls button:hover{background:#103f3c}.controls svg{width:18px;height:18px}.layout.closed{grid-template-columns:minmax(0,840px);justify-content:center}.layout.closed .tools{display:none}@media(max-width:760px){.controls{gap:8px}.controls input{flex:1}.controls button{padding:10px 9px}}
+</style>
+
+<div id="notice" role="status">Loading editions…</div>
+<main><div class="row"><div><small id="date"></small><h1>The Morning Brief</h1><div id="stamp"></div></div><nav><button id="prev" aria-label="Earlier edition">←</button><select aria-label="Published editions" id="dates"></select><button id="next" aria-label="Later edition">→</button></nav></div>
+<div id="market"><small>Market snapshot</small><div id="quotes"></div></div>
+<div class="controls"><button id="toggle" aria-expanded="true" aria-controls="sidebar"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="17" height="15" rx="2"/><path d="M7 3v14"/></svg><span id="toggleText">Hide sidebar</span></button><input type="search" id="search" aria-label="Search archive" placeholder="Search all 30 days…"></div><div id="layout" class="layout"><aside id="sidebar" class="tools"><small>News categories</small><nav id="filters" aria-label="News categories" style="flex-wrap:nowrap"></nav></aside><div id="results" aria-live="polite"></div></div>
+<footer>IST · Based on RSS excerpts. Check the linked reporting for details.</footer></main>
+<script>
+const API = "https://meridian-brief.vaibhav2005mittal.workers.dev";
+const cats=['India & economy','Global macro','Companies & sectors','Geopolitics','Investment themes','What to watch','Market narratives'], names=['Nifty 50','Nifty 200','India VIX','FII net','DII net','USD/INR','Brent crude','US 10Y'];
+const $=id=>document.getElementById(id), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'), fmt=x=>new Date(x).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}),day=t=>new Date(t+19800000).toISOString().slice(0,10);
+let editions=[],index=0,category=-1;
+const demo=[['Liquidity takes centre stage ahead of the policy review','A hypothetical liquidity operation would give banks temporary access to funds. Its effect would depend on the amount accepted and how long the funds stay in the system.','Lower overnight borrowing costs could ease funding pressure on banks. A temporary operation alone would tell us little about the next policy rate decision.','Compare the overnight call rate with the policy rate after settlement.'],['Exporters weigh a possible shift in US demand','In this fictional scenario, overseas clients delay new technology contracts while existing work continues.','Indian IT services firms could see slower growth in new orders before the effect reaches reported revenue.','Look for changes in contract conversion times during earnings calls.']];
+function preview(){return demo.map(([title,summary,india,watch],i)=>({date:day(Date.now()-i*86400000),metrics:[],items:[{title,summary,india,watch,cat:i,status:'Demo',sources:[]}]}))}
+function link(s){return /^https:\/\//.test(s.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(s.url)+'">'+esc(s.publisher)+' ↗</a> · '+fmt(s.published):''}
+function render(){
+const e=editions[index],q=$('search').value.trim().toLowerCase();
+$('dates').innerHTML=editions.map(x=>'<option>'+fmt(x.date)+'</option>').join('')||'<option>No editions</option>';
+$('dates').selectedIndex=index;$('prev').disabled=index+1>=editions.length;$('next').disabled=!index;
+$('date').textContent=e?fmt(e.date):'India edition';
+$('stamp').textContent=editions[0]?.created?'Last published '+new Date(editions[0].created).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'';
+$('market').hidden=!e?.metrics.length;
+$('quotes').innerHTML=names.map((n,i)=>{let m=e?.metrics.find(x=>x.id===i);return !m?'':'<section><small>'+n+'</small><h3>'+esc(m?.value||'—')+'</h3><span>'+ (m?esc(m.move+' · '+m.note)+'<br>'+link(m.source):'No verified reading')+'</span></section>'}).join('');
+$('filters').innerHTML=['All sections',...cats].map((c,i)=>'<button data-cat="'+(i-1)+'" aria-pressed="'+(category===i-1)+'" class="'+(category===i-1?'on':'')+'">'+c+'</button>').join('');
+
+let list=(q?editions:e?[e]:[]).flatMap(d=>d.items.filter(a=>(category<0||a.cat===category)&&[a.title,a.summary,a.india,a.watch,cats[a.cat],...a.sources.map(s=>s.publisher)].join(' ').toLowerCase().includes(q)).map(a=>'<article><small>'+esc(cats[a.cat])+' &nbsp; / &nbsp; '+esc(a.status)+(q?' · Edition '+fmt(d.date):'')+'</small><h2>'+esc(a.title)+'</h2>'+a.sources.map(link).join(' &nbsp; · &nbsp; ')+(a.event?' · Event '+esc(a.event):'')+'<p>'+esc(a.summary)+'</p><div><b>Why it matters for India</b><br>'+esc(a.india)+'</div><b>Watch next</b><p>'+esc(a.watch)+'</p></article>'));
+$('results').innerHTML=(q?'<p>Archive search · '+list.length+' results across published dates</p>':'')+(list.join('')||'<article>'+(e?'No matching developments.':'Waiting for the first successful briefing.')+'</article>')
+}
+let closed=false;
+try{closed=localStorage.getItem('meridian.sidebar')==='closed'}catch{}
+function sidebar(){
+ $('layout').classList.toggle('closed',closed);
+ $('toggle').setAttribute('aria-expanded',String(!closed));
+ $('toggleText').textContent=closed?'Show sidebar':'Hide sidebar';
+}
+$('toggle').onclick=()=>{
+ closed=!closed;sidebar();
+ try{localStorage.setItem('meridian.sidebar',closed?'closed':'open')}catch{}
+};
+sidebar();
+function select(i){index=i;category=-1;$('search').value='';render()}
+$('prev').onclick=()=>select(index+1);$('next').onclick=()=>select(index-1);$('dates').onchange=ev=>select(ev.target.selectedIndex);$('search').oninput=render;$('filters').onclick=ev=>{if(ev.target.dataset.cat===undefined)return;category=Number(ev.target.dataset.cat);render();$('filters').querySelector('.on')?.focus()};
+(async()=>{try{if(API){let r=await fetch(API+'/archive',{cache:'no-store'});if(!r.ok)throw Error();editions=await r.json();$('notice').textContent=editions[0]?.date===day(Date.now())?'':'Today’s edition is unavailable.'}else{editions=preview();$('notice').textContent='Demo · Fictional stories'}}catch{editions=[];$('notice').textContent='Archive unavailable. Check the connection and reload.'}render()})();
+</script></html>
+
