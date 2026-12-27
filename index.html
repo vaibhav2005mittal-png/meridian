@@ -6,7 +6,7 @@
 </style>
 
 <div id="notice" role="status">Loading editions…</div>
-<main><div class="row"><div><small id="date"></small><h1>The Morning Brief</h1><div id="stamp"></div></div><nav><button id="prev" aria-label="Earlier edition">←</button><select aria-label="Published editions" id="dates"></select><button id="next" aria-label="Later edition">→</button></nav></div>
+<main><div class="row"><div><small id="date"></small><h1 id="heading">The Market Brief</h1><div id="stamp"></div></div><nav><button id="prev" aria-label="Earlier edition">←</button><select aria-label="Published editions" id="dates"></select><button id="next" aria-label="Later edition">→</button></nav></div>
 <div id="market"><small>Market snapshot</small><div id="quotes"></div></div>
 <div class="controls"><button id="toggle" aria-expanded="true" aria-controls="sidebar"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="17" height="15" rx="2"/><path d="M7 3v14"/></svg><span id="toggleText">Hide sidebar</span></button><input type="search" id="search" aria-label="Search archive" placeholder="Search all 30 days…"></div><div id="layout" class="layout"><aside id="sidebar" class="tools"><small>News categories</small><nav id="filters" aria-label="News categories" style="flex-wrap:nowrap"></nav></aside><div id="results" aria-live="polite"></div></div>
 <footer>IST · Based on RSS excerpts. Check the linked reporting for details.</footer></main>
@@ -18,17 +18,42 @@ let editions=[],index=0,category=-1;
 const demo=[['Liquidity takes centre stage ahead of the policy review','A hypothetical liquidity operation would give banks temporary access to funds. Its effect would depend on the amount accepted and how long the funds stay in the system.','Lower overnight borrowing costs could ease funding pressure on banks. A temporary operation alone would tell us little about the next policy rate decision.','Compare the overnight call rate with the policy rate after settlement.'],['Exporters weigh a possible shift in US demand','In this fictional scenario, overseas clients delay new technology contracts while existing work continues.','Indian IT services firms could see slower growth in new orders before the effect reaches reported revenue.','Look for changes in contract conversion times during earnings calls.']];
 function preview(){return demo.map(([title,summary,india,watch],i)=>({date:day(Date.now()-i*86400000),metrics:[],items:[{title,summary,india,watch,cat:i,status:'Demo',sources:[]}]}))}
 function link(s){return /^https:\/\//.test(s.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(s.url)+'">'+esc(s.publisher)+' ↗</a> · '+fmt(s.published):''}
+const label=e=>fmt(e.date)+(e.edition==='Evening'?' · Updated 5 PM':e.edition==='Morning'?' · Updated 8 AM':'')
+let fx=[],nextFX=0
+function validMetric(m){return m.id!==5}
+async function loadFX(){
+ const now=Date.now()
+ if(now<nextFX)return
+ nextFX=now+60000
+ try{
+  const r=await fetch('https://api.frankfurter.dev/v2/rates?base=USD&quotes=INR&providers=ECB&from='+day(now-45*86400000)+'&to='+day(now),{signal:AbortSignal.timeout(6000)})
+  if(!r.ok)return
+  const rates=(await r.json()).filter(x=>x.base==='USD'&&x.quote==='INR'&&Number.isFinite(x.rate)&&x.rate>0&&/^\d{4}-\d{2}-\d{2}$/.test(x.date))
+  if(!rates.length)return
+  fx=rates.sort((a,b)=>b.date.localeCompare(a.date))
+  nextFX=now+900000
+  if(editions.length)render()
+ }catch{}
+}
+function fxCard(date){
+ const [rate,prior]=fx.filter(x=>x.date<=date)
+ if(!rate)return '<section><small>USD/INR</small><h3>—</h3><span>Rate unavailable</span></section>'
+ const delta=prior?Math.round((rate.rate-prior.rate)*10000)/10000:0
+ const move=prior?(delta>0?'+':'')+delta.toFixed(2)+' · '+(delta>0?'Rupee weaker':delta<0?'Rupee stronger':'Unchanged')+'<br>':''
+ return '<section><small>USD/INR</small><h3>₹'+rate.rate.toFixed(2)+'</h3><span>Per US dollar<br>'+move+link({publisher:'ECB via Frankfurter',url:'https://api.frankfurter.dev/v2/rate/USD/INR?providers=ECB&date='+rate.date,published:rate.date})+'</span></section>'
+}
 function render(){
 const e=editions[index],q=$('search').value.trim().toLowerCase();
-$('dates').innerHTML=editions.map(x=>'<option>'+fmt(x.date)+'</option>').join('')||'<option>No editions</option>';
+$('dates').innerHTML=editions.map(x=>'<option>'+label(x)+'</option>').join('')||'<option>No editions</option>';
 $('dates').selectedIndex=index;$('prev').disabled=index+1>=editions.length;$('next').disabled=!index;
-$('date').textContent=e?fmt(e.date):'India edition';
+$('heading').textContent='The Daily Brief';
+$('date').textContent=e?label(e):'India edition';
 $('stamp').textContent=editions[0]?.created?'Last published '+new Date(editions[0].created).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'';
-$('market').hidden=!e?.metrics.length;
-$('quotes').innerHTML=names.map((n,i)=>{let m=e?.metrics.find(x=>x.id===i);return !m?'':'<section><small>'+n+'</small><h3>'+esc(m?.value||'—')+'</h3><span>'+ (m?esc(m.move+' · '+m.note)+'<br>'+link(m.source):'No verified reading')+'</span></section>'}).join('');
+$('market').hidden=!e;
+$('quotes').innerHTML=names.map((n,i)=>{if(i===5&&e)return fxCard(e.date);let m=e?.metrics.find(x=>x.id===i&&validMetric);return !m?'':'<section><small>'+n+'</small><h3>'+esc(m?.value||'—')+'</h3><span>'+ (m?esc(m.move+' · '+m.note)+'<br>'+link(m.source):'No verified reading')+'</span></section>'}).join('');
 $('filters').innerHTML=['All sections',...cats].map((c,i)=>'<button data-cat="'+(i-1)+'" aria-pressed="'+(category===i-1)+'" class="'+(category===i-1?'on':'')+'">'+c+'</button>').join('');
 
-let list=(q?editions:e?[e]:[]).flatMap(d=>d.items.filter(a=>(category<0||a.cat===category)&&[a.title,a.summary,a.india,a.watch,cats[a.cat],...a.sources.map(s=>s.publisher)].join(' ').toLowerCase().includes(q)).map(a=>'<article><small>'+esc(cats[a.cat])+' &nbsp; / &nbsp; '+esc(a.status)+(q?' · Edition '+fmt(d.date):'')+'</small><h2>'+esc(a.title)+'</h2>'+a.sources.map(link).join(' &nbsp; · &nbsp; ')+(a.event?' · Event '+esc(a.event):'')+'<p>'+esc(a.summary)+'</p><div><b>Why it matters for India</b><br>'+esc(a.india)+'</div><b>Watch next</b><p>'+esc(a.watch)+'</p></article>'));
+let list=(q?editions:e?[e]:[]).flatMap(d=>d.items.filter(a=>(category<0||a.cat===category)&&[a.title,a.summary,a.india,a.watch,cats[a.cat],...a.sources.map(s=>s.publisher)].join(' ').toLowerCase().includes(q)).map(a=>'<article><small>'+esc(cats[a.cat])+' &nbsp; / &nbsp; '+esc(a.status)+(q?' · Edition '+label(d):'')+'</small><h2>'+esc(a.title)+'</h2>'+a.sources.map(link).join(' &nbsp; · &nbsp; ')+(a.event?' · Event '+esc(a.event):'')+'<p>'+esc(a.summary)+'</p><div><b>Why it matters for India</b><br>'+esc(a.india)+'</div><b>Watch next</b><p>'+esc(a.watch)+'</p></article>'));
 $('results').innerHTML=(q?'<p>Archive search · '+list.length+' results across published dates</p>':'')+(list.join('')||'<article>'+(e?'No matching developments.':'Waiting for the first successful briefing.')+'</article>')
 }
 let closed=false;
@@ -45,6 +70,27 @@ $('toggle').onclick=()=>{
 sidebar();
 function select(i){index=i;category=-1;$('search').value='';render()}
 $('prev').onclick=()=>select(index+1);$('next').onclick=()=>select(index-1);$('dates').onchange=ev=>select(ev.target.selectedIndex);$('search').oninput=render;$('filters').onclick=ev=>{if(ev.target.dataset.cat===undefined)return;category=Number(ev.target.dataset.cat);render();$('filters').querySelector('.on')?.focus()};
-(async()=>{try{if(API){let r=await fetch(API+'/archive',{cache:'no-store'});if(!r.ok)throw Error();editions=await r.json();$('notice').textContent=editions[0]?.date===day(Date.now())?'':'Today’s edition is unavailable.'}else{editions=preview();$('notice').textContent='Demo · Fictional stories'}}catch{editions=[];$('notice').textContent='Archive unavailable. Check the connection and reload.'}render()})();
+async function refresh(){
+ if(API)void loadFX()
+ if(!API){editions=preview();$('notice').textContent='Demo · Fictional stories';render();return}
+ try{
+  const r=await fetch(API+'/archive',{cache:'no-store'})
+  if(!r.ok)throw Error()
+  const data=await r.json(),now=Date.now(),hour=new Date(now+19800000).getUTCHours()
+  const due=hour>=17?'Evening':hour>=8?'Morning':'Evening',date=day(now-(hour<8?86400000:0))
+  const last=data[0]
+  $('notice').textContent=last&&(last.date>date||last.date===date&&(!last.edition||last.edition===due||last.edition==='Evening'))?'':'Latest scheduled briefing is not available yet.'
+  if(JSON.stringify(data)===JSON.stringify(editions)&&$('dates').innerHTML)return
+  const previous=index>0?editions[index]?.created:null
+  editions=data;index=previous?Math.max(0,data.findIndex(e=>e.created===previous)):0
+  if(!index&&!$('search').value)category=-1
+ }catch{$('notice').textContent='Archive unavailable. Retrying shortly.'}
+ render()
+}
+refresh()
+if(API){
+ setInterval(()=>{if(!document.hidden)refresh()},60000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+}
 </script></html>
 
